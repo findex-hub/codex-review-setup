@@ -21,6 +21,7 @@ GitHub 저장소에 Codex 코드 리뷰(`@codex review`)를 붙이는 일을 명
 - **기존 파일을 덮어쓰지 않습니다.** `AGENTS.md`가 있으면 끝에 `## Code Review Rules` 절만 더하고, 그 절이 이미 있으면 건드리지 않습니다. PR 본문 틀과 PR 검사도 이미 있으면 건너뜁니다.
 - **로컬 작업 폴더를 바꾸지 않습니다.** GitHub API로만 씁니다. 커밋하지 않은 작업이 있어도 괜찮습니다.
 - **기존 브랜치 보호 규칙을 바꾸지 않습니다.** 규칙이 이미 있으면 건너뛰고 알려 줍니다.
+- **중간에 실패하면 되돌립니다.** 파일을 올리다 실패하면 만든 브랜치를 지워 실행 전 상태로 돌립니다.
 - **미리보기가 있습니다.** `--dry-run`을 붙이면 GitHub에 아무것도 쓰지 않고 할 일만 보여 줍니다.
 
 ## 준비물
@@ -29,8 +30,18 @@ GitHub 저장소에 Codex 코드 리뷰(`@codex review`)를 붙이는 일을 명
 | --- | --- |
 | ChatGPT 요금제 | Plus·Pro·Business·Enterprise/Edu. Free·Go와 API 키에는 GitHub 코드 리뷰가 없습니다 |
 | GitHub 권한 | 리뷰할 저장소에 push 이상. 브랜치 보호까지 하려면 admin |
-| GitHub CLI | [gh](https://cli.github.com) 설치 후 `gh auth login` |
+| GitHub CLI | [gh](https://cli.github.com) 설치 후 `gh auth login`. PR 검사 파일까지 올리려면 `workflow` 권한이 필요합니다(아래 참고) |
 | Python | 3.9 이상(macOS 기본 `python3`로 충분). 추가 패키지는 없습니다 |
+
+### gh에 workflow 권한 주기
+
+GitHub는 `.github/workflows/` 파일을 만들 때 토큰에 `workflow` 권한을 요구합니다. `gh auth login`의 기본 권한에는 없으므로, 도구가 PR 검사 파일을 만들 계획이면 시작 전에 확인하고 아래 명령을 안내한 뒤 멈춥니다. 저장소에는 아무것도 쓰지 않습니다.
+
+```bash
+gh auth refresh -h github.com -s workflow
+```
+
+gh에 계정이 여러 개면 리뷰할 저장소의 계정으로 먼저 바꿉니다(`gh auth switch -h github.com -u 계정`). PR 검사 없이 진행하려면 `--skip-ci`를 붙입니다.
 
 ## 쓰는 방법
 
@@ -83,6 +94,7 @@ python3 ../codex-review-setup/skills/codex-review-setup/scripts/codex_review_set
 | `--dry-run` | GitHub에 쓰지 않고 할 일만 보여 줌 |
 | `--yes` | 묻지 않고 진행. 동의 화면은 이미 마쳤다고 보고, 브랜치 보호는 걸지 않음 |
 | `--protect` | 묻지 않고 브랜치 보호까지 |
+| `--skip-ci` | PR 검사 워크플로를 만들지 않음 |
 | `--rules-file 파일` | 직접 쓴 리뷰 기준을 `AGENTS.md`에 넣음 |
 | `--review-cap 숫자` | 한 PR의 리뷰 요청 상한(기본 3) |
 | `--no-browser` | 동의 화면을 브라우저로 열지 않음(주소만 출력) |
@@ -104,6 +116,7 @@ PR 검사는 `package.json`에 있는 스크립트만 돌립니다. 언어를 �
 | 증상 | 원인과 해결 |
 | --- | --- |
 | "gh가 GitHub에 로그인되어 있지 않습니다" | `gh auth login`을 실행합니다. 여러 계정을 쓰면 `gh auth switch`로 리뷰할 저장소의 계정을 선택합니다 |
+| "workflow 권한이 필요합니다" | `gh auth refresh -h github.com -s workflow`로 권한을 더하거나 `--skip-ci`로 진행합니다 |
 | "push 권한이 없습니다" | 저장소 관리자에게 push 권한을 받거나, 권한 있는 계정으로 실행합니다 |
 | 5분 안에 Codex 응답이 없다 | 코드 리뷰 설정에서 그 저장소의 Review code가 켜져 있는지, Codex GitHub 앱의 접근 목록에 저장소가 있는지 확인한 뒤 `verify --pr 번호`로 다시 확인합니다 |
 | "브랜치가 이미 있습니다" | 이전에 만든 세팅 PR이 있습니다. 그 PR을 쓰거나 `--branch 새이름`으로 실행합니다 |

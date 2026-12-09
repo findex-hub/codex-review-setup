@@ -22,6 +22,7 @@ description: GitHub 저장소에 Codex 코드 리뷰(@codex review)를 붙인다
    - ChatGPT 코드 리뷰 설정(저장소 선택 → Review code 켜기, 원하면 Automatic review): https://chatgpt.com/settings/code-review
    - GitHub 연결이 처음이면 먼저 https://chatgpt.com/codex/cloud/settings/general
    - 요금제는 ChatGPT Plus·Pro·Business·Enterprise/Edu여야 한다.
+   - `check`가 workflow 권한 경고를 냈으면 `gh auth refresh -h github.com -s workflow`도 사용자가 직접 실행해 브라우저에서 승인하게 한다(gh 계정이 여럿이면 먼저 `gh auth switch`). 원하지 않으면 4단계에 `--skip-ci`를 붙인다.
 3. **리뷰 기준 쓰기**: 저장소의 README, 기존 `AGENTS.md`·`CLAUDE.md`, `package.json`·`pyproject.toml`, CI 워크플로를 읽고 `references/rules-template.md`를 바탕으로 이 저장소에 맞는 기준을 임시 파일에 쓴다. 실제 검사 명령, 건드리면 안 되는 경로, 비밀값 위치, 지적하지 않을 것을 채운다. 사용자에게 보여 주고 고칠 곳을 묻는다.
 4. **세팅 실행**: `python3 "$SCRIPT" setup --yes --no-browser --rules-file <임시 파일>` (사용자가 원하면 `--protect`). 스크립트가 PR을 만들고 `@codex review`를 요청한 뒤 최대 5분 기다린다. 명령 시간 제한을 6분 이상으로 둔다. 먼저 보여 주고 싶으면 같은 명령에 `--dry-run`을 붙인다.
 5. **결과 보고**: 종료 코드 0이면 PR 주소와 다음 할 일(리뷰 기준 검토 → CI·리뷰 통과 → 병합)을 알린다. 2면 Codex 응답이 없었다는 뜻이므로 스크립트가 출력한 점검 목록을 그대로 전하고, 설정을 고친 뒤 `python3 "$SCRIPT" verify --pr <번호>`로 다시 확인한다. 1이면 출력의 `[문제]` 줄을 전한다.

@@ -33,7 +33,19 @@ def file_entry(path, text, sha="sha-" + "0"):
 class FakeGh:
     """gh 명령을 가로채 (메서드, 경로)별로 정해 둔 응답을 돌려준다. 쓰기 요청은 기록한다."""
 
-    def __init__(self, files=None, push=True, admin=True, protection=404, codex_reacts=True, branch_exists=False):
+    def __init__(
+        self,
+        files=None,
+        push=True,
+        admin=True,
+        protection=404,
+        codex_reacts=True,
+        branch_exists=False,
+        scopes="repo, workflow",
+        fail_put=None,
+    ):
+        self.scopes = scopes  # None이면 범위 헤더가 없는 토큰(fine-grained 등)
+        self.fail_put = fail_put
         self.files = files or {}
         self.push, self.admin = push, admin
         self.protection = protection
@@ -45,6 +57,9 @@ class FakeGh:
         assert args[0] == "gh"
         if args[1:3] == ["repo", "view"]:
             return self._ok(REPO + "\n")
+        if args[1:3] == ["api", "-i"]:
+            head = "HTTP/2.0 200 OK\n" + (f"X-Oauth-Scopes: {self.scopes}\n" if self.scopes is not None else "")
+            return self._ok(head + "\n" + json.dumps({"login": "dev"}))
         method = args[args.index("-X") + 1]
         path = args[args.index("-X") + 2]
         body = json.loads(stdin) if stdin else None
@@ -109,7 +124,9 @@ class FakeGh:
             return self._ok(bot if self.codex_reacts else [])
         if path.startswith(f"repos/{REPO}/issues/7/comments") or path.startswith(f"repos/{REPO}/pulls/7/reviews"):
             return self._ok([])
-        if method in ("POST", "PUT"):
+        if method == "PUT" and self.fail_put and path.endswith(self.fail_put):
+            return self._err(500)
+        if method in ("POST", "PUT", "DELETE"):
             return self._ok({})
         raise AssertionError(f"예상하지 못한 요청: {method} {path}")
 
@@ -248,6 +265,50 @@ class SetupTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("이미 있습니다", out)
         self.assertEqual(fake.writes, [])
+
+
+class WorkflowScopeTest(unittest.TestCase):
+    def test_missing_workflow_scope_stops_before_any_write(self):
+        fake = FakeGh(files=dict(NODE_PNPM), scopes="repo, read:org")
+        code, out = run(["setup", "--repo", REPO, "--yes", "--no-browser"], fake)
+        self.assertEqual(code, 1)
+        self.assertEqual(fake.writes, [])
+        self.assertIn("gh auth refresh -h github.com -s workflow", out)
+        self.assertIn("--skip-ci", out)
+
+    def test_skip_ci_proceeds_without_workflow(self):
+        fake = FakeGh(files=dict(NODE_PNPM), scopes="repo")
+        code, out = run(["setup", "--repo", REPO, "--yes", "--no-browser", "--skip-ci"], fake)
+        self.assertEqual(code, 0, out)
+        paths = [p for _, p, _ in fake.writes]
+        self.assertFalse(any("workflows" in p for p in paths))
+        self.assertTrue(any(p.endswith("contents/AGENTS.md") for p in paths))
+
+    def test_token_without_scope_header_proceeds(self):
+        fake = FakeGh(files=dict(NODE_PNPM), scopes=None)
+        code, out = run(["setup", "--repo", REPO, "--yes", "--no-browser"], fake)
+        self.assertEqual(code, 0, out)
+
+    def test_check_warns_about_scope(self):
+        code, out = run(["check", "--repo", REPO], FakeGh(files=dict(NODE_PNPM), scopes="repo"))
+        self.assertEqual(code, 0)
+        self.assertIn("workflow 권한", out)
+
+
+class RollbackTest(unittest.TestCase):
+    def test_failed_commit_deletes_created_branch(self):
+        fake = FakeGh(files=dict(NODE_PNPM), fail_put="contents/AGENTS.md")
+        code, out = run(["setup", "--repo", REPO, "--yes", "--no-browser"], fake)
+        self.assertEqual(code, 1)
+        self.assertEqual(fake.writes[-1][:2], ("DELETE", f"repos/{REPO}/git/refs/heads/codex-review-setup"))
+        self.assertFalse(any(p.endswith("/pulls") for _, p, _ in fake.writes))
+        self.assertIn("[정리]", out)
+
+    def test_failed_workflow_write_also_cleans_up(self):
+        fake = FakeGh(files=dict(NODE_PNPM), scopes=None, fail_put="codex-review-ci.yml")
+        code, out = run(["setup", "--repo", REPO, "--yes", "--no-browser"], fake)
+        self.assertEqual(code, 1)
+        self.assertIn("[정리]", out)
 
 
 class ProtectTest(unittest.TestCase):

@@ -131,6 +131,19 @@ class Gh:
         out = self.run(args, json.dumps(body) if body is not None else None)
         return json.loads(out) if out.strip() else {}
 
+    def token_scopes(self) -> Optional[set]:
+        """클래식 OAuth 토큰의 권한 범위. 범위를 알려 주지 않는 토큰(fine-grained 등)이면 None."""
+        try:
+            out = self.run(["api", "-i", "user"])
+        except GhError:
+            return None
+        for line in out.splitlines():
+            if line.lower().startswith("x-oauth-scopes:"):
+                return {p.strip() for p in line.split(":", 1)[1].split(",") if p.strip()}
+            if not line.strip():
+                break
+        return None
+
     def get_or_none(self, path: str) -> Any:
         try:
             return self.api(path)
@@ -535,6 +548,27 @@ def build_plan(gh: Gh, info: RepoInfo, rules_text: Optional[str], review_cap: in
     return plan
 
 
+WORKFLOW_SCOPE_HELP = (
+    "PR 검사 파일(.github/workflows/)을 올리려면 gh 토큰에 workflow 권한이 필요합니다.\n"
+    "  권한 추가: gh auth refresh -h github.com -s workflow  (브라우저에서 승인)\n"
+    "  CI 없이 진행: 같은 명령에 --skip-ci 를 붙입니다."
+)
+
+
+def workflow_scope_missing(gh: Gh, plan: Plan) -> bool:
+    """CI 파일을 올릴 계획인데 토큰에 workflow 권한이 없다고 확실히 알 수 있으면 True."""
+    if not plan.adds_ci:
+        return False
+    scopes = gh.token_scopes()
+    return scopes is not None and "workflow" not in scopes
+
+
+def drop_ci(plan: Plan, reason: str) -> None:
+    plan.changes = [c for c in plan.changes if c.path != CI_PATH]
+    plan.adds_ci = False
+    plan.skipped.append(reason)
+
+
 def confirm(question: str, assume_yes: bool, default: bool = False) -> bool:
     if assume_yes:
         return True
@@ -593,6 +627,23 @@ def create_setup_pr(gh: Gh, info: RepoInfo, plan: Plan, branch: str) -> Optional
     gh.api(f"repos/{repo}/git/refs", "POST", {"ref": f"refs/heads/{branch}", "sha": base_sha})
     if not gh.dry_run:
         ok(f"브랜치 {branch} 생성")
+    try:
+        return _commit_and_open_pr(gh, info, plan, branch)
+    except Exception as e:
+        if gh.dry_run:
+            raise
+        try:
+            gh.api(f"repos/{repo}/git/refs/heads/{branch}", "DELETE")
+            say(f"  [정리] 중간에 실패해 만든 브랜치 {branch}를 지웠습니다. 저장소는 실행 전과 같습니다.")
+        except GhError:
+            warn(f"브랜치 {branch}를 지우지 못했습니다. 저장소에서 직접 지운 뒤 다시 실행하세요.")
+        if isinstance(e, GhError) and "/contents/.github/workflows/" in " ".join(e.args_list) and e.status in (403, 404):
+            raise SetupError(WORKFLOW_SCOPE_HELP) from e
+        raise
+
+
+def _commit_and_open_pr(gh: Gh, info: RepoInfo, plan: Plan, branch: str) -> Optional[int]:
+    repo = info.full_name
     for c in plan.changes:
         body: Dict[str, Any] = {
             "message": f"chore: Codex 리뷰 세팅 - {c.path}",
@@ -720,7 +771,9 @@ def protect_branch(gh: Gh, info: RepoInfo, context: str) -> bool:
 
 def cmd_check(gh: Gh, args: argparse.Namespace) -> int:
     info = check_environment(gh, args.repo)
-    build_plan(gh, info, read_rules(args.rules_file), args.review_cap)
+    plan = build_plan(gh, info, read_rules(args.rules_file), args.review_cap)
+    if workflow_scope_missing(gh, plan):
+        warn(WORKFLOW_SCOPE_HELP)
     say()
     say("확인만 했습니다. 실제로 세팅하려면 setup 명령을 실행하세요.")
     return 0
@@ -731,6 +784,14 @@ def cmd_setup(gh: Gh, args: argparse.Namespace) -> int:
     info = check_environment(gh, args.repo)
     consent_pages(open_browser=not args.no_browser and not gh.dry_run, assume_yes=args.yes, dry_run=gh.dry_run)
     plan = build_plan(gh, info, read_rules(args.rules_file), args.review_cap)
+    if args.skip_ci and plan.adds_ci:
+        drop_ci(plan, "CI: --skip-ci 로 만들지 않았습니다.")
+        skip("CI: --skip-ci 로 빼고 진행합니다.")
+    elif workflow_scope_missing(gh, plan):
+        if gh.dry_run:
+            warn(WORKFLOW_SCOPE_HELP)
+        else:
+            raise SetupError(WORKFLOW_SCOPE_HELP)
     number: Optional[int] = None
     if plan.changes:
         if not confirm("위 파일을 새 브랜치에 올리고 PR을 만들까요?", args.yes or gh.dry_run, default=True):
@@ -822,6 +883,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_setup.add_argument("--yes", action="store_true", help="묻지 않고 진행(동의 화면은 이미 마쳤다고 봄)")
     p_setup.add_argument("--no-browser", action="store_true", help="동의 화면을 브라우저로 열지 않음")
     p_setup.add_argument("--protect", action="store_true", help="묻지 않고 기본 브랜치에 필수 검사를 걺")
+    p_setup.add_argument("--skip-ci", action="store_true", help="PR 검사 워크플로를 만들지 않음")
     p_setup.add_argument("--check-name", help="기존 워크플로를 필수 검사로 걸 때 그 검사 이름")
     p_setup.add_argument("--rules-file", help="AGENTS.md에 넣을 리뷰 기준(직접 쓴 파일)")
     p_setup.add_argument("--review-cap", type=int, default=3, help="한 PR의 리뷰 요청 상한(기본 3)")

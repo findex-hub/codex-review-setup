@@ -118,6 +118,7 @@ PR 검사는 `package.json`에 있는 스크립트만 돌립니다. 언어를 �
 | "gh가 GitHub에 로그인되어 있지 않습니다" | `gh auth login`을 실행합니다. 여러 계정을 쓰면 `gh auth switch`로 리뷰할 저장소의 계정을 선택합니다 |
 | "workflow 권한이 필요합니다" | `gh auth refresh -h github.com -s workflow`로 권한을 더하거나 `--skip-ci`로 진행합니다 |
 | "push 권한이 없습니다" | 저장소 관리자에게 push 권한을 받거나, 권한 있는 계정으로 실행합니다 |
+| "Codex가 계정 연결 안내로 답했습니다" | `@codex review` 댓글을 단 GitHub 계정(gh 로그인 계정)이 ChatGPT Codex에 연결되어 있지 않다는 뜻입니다. 그 계정을 ChatGPT에 연결하거나, ChatGPT에 연결된 GitHub 계정으로 gh에 로그인해 `verify`를 다시 실행합니다 |
 | 코드 리뷰 설정에 저장소가 안 보인다 | ChatGPT 계정 하나에는 GitHub 계정 하나만 연결됩니다. 저장소 주인 계정과 ChatGPT에 연결된 GitHub 계정이 다르면, 앱을 설치해도 목록에 나오지 않습니다. 연결된 계정을 저장소 협업자로 넣거나, 저장소 주인 계정으로 다시 연결합니다 |
 | 5분 안에 Codex 응답이 없다 | 코드 리뷰 설정에서 그 저장소의 Review code가 켜져 있는지, Codex GitHub 앱의 접근 목록에 저장소가 있는지 확인한 뒤 `verify --pr 번호`로 다시 확인합니다 |
 | "브랜치가 이미 있습니다" | 이전에 만든 세팅 PR이 있습니다. 그 PR을 쓰거나 `--branch 새이름`으로 실행합니다 |

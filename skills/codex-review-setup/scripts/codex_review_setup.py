@@ -24,7 +24,7 @@ import sys
 import time
 import webbrowser
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 VERSION = "0.1.0"
 
@@ -676,17 +676,34 @@ def is_codex(user: Optional[Dict[str, Any]]) -> bool:
     return str((user or {}).get("login", "")).startswith(CODEX_BOT_PREFIX)
 
 
-def codex_responded(gh: Gh, repo: str, number: int, comment_id: Optional[int]) -> Optional[str]:
+UNLINKED_MARKERS = ("create a codex account", "codex/cloud/settings/connectors")
+
+
+def _is_unlinked_notice(body: Optional[str]) -> bool:
+    text = (body or "").lower()
+    return any(m in text for m in UNLINKED_MARKERS)
+
+
+def codex_responded(
+    gh: Gh, repo: str, number: int, comment_id: Optional[int], since: str = ""
+) -> Optional[Tuple[str, str]]:
+    """요청 댓글 뒤에 나온 Codex 응답을 찾는다. ("ok"|"unlinked", 설명) 또는 None.
+
+    since(ISO 시각)보다 앞선 댓글·리뷰는 이전 요청의 응답이라 세지 않는다.
+    """
+    comments = gh.get_or_none(f"repos/{repo}/issues/{number}/comments?per_page=100") or []
+    fresh = [c for c in comments if is_codex(c.get("user")) and (c.get("created_at") or "") >= since]
+    if any(_is_unlinked_notice(c.get("body")) for c in fresh):
+        return ("unlinked", "Codex가 계정 연결 안내로 답했습니다")
     if comment_id:
         reactions = gh.get_or_none(f"repos/{repo}/issues/comments/{comment_id}/reactions") or []
         if any(is_codex(r.get("user")) for r in reactions):
-            return "요청 댓글에 Codex 반응"
-    comments = gh.get_or_none(f"repos/{repo}/issues/{number}/comments?per_page=100") or []
-    if any(is_codex(c.get("user")) for c in comments):
-        return "Codex 댓글"
+            return ("ok", "요청 댓글에 Codex 반응")
+    if fresh:
+        return ("ok", "Codex 댓글")
     reviews = gh.get_or_none(f"repos/{repo}/pulls/{number}/reviews?per_page=100") or []
-    if any(is_codex(r.get("user")) for r in reviews):
-        return "Codex 리뷰"
+    if any(is_codex(r.get("user")) and (r.get("submitted_at") or "") >= since for r in reviews):
+        return ("ok", "Codex 리뷰")
     return None
 
 
@@ -704,12 +721,20 @@ def request_and_wait(
         return True
     comment = gh.api(f"repos/{repo}/issues/{number}/comments", "POST", {"body": "@codex review"})
     ok("'@codex review' 요청")
+    since = comment.get("created_at") or ""
     waited = 0
     say(f"  응답을 기다립니다(최대 {timeout}초). 보통 수십 초 걸립니다.")
     while True:
-        found = codex_responded(gh, repo, number, comment.get("id"))
+        found = codex_responded(gh, repo, number, comment.get("id"), since)
+        if found and found[0] == "unlinked":
+            fail(f"{found[1]}. 요청 댓글을 단 GitHub 계정(gh 로그인 계정)이 ChatGPT Codex에 연결되어 있지 않습니다.")
+            say("   ChatGPT 계정 하나에는 GitHub 계정 하나만 연결됩니다. 다음 중 하나로 맞춥니다.")
+            say(f"   1) 이 GitHub 계정을 ChatGPT에 연결: {CODEX_CLOUD_SETTINGS}")
+            say("   2) ChatGPT에 연결된 GitHub 계정을 저장소 협업자로 넣고, 그 계정으로 gh에 로그인해 다시 실행")
+            say(f"   맞춘 뒤: python3 codex_review_setup.py verify --pr {number}")
+            return False
         if found:
-            ok(f"연결 확인: {found}")
+            ok(f"연결 확인: {found[1]}")
             return True
         if waited >= timeout:
             break

@@ -7,13 +7,24 @@ permissions:
   contents: read
 jobs:
   unittest:
-    runs-on: ubuntu-latest
     strategy:
       matrix:
-        python: ["3.9", "3.x"]
+        include:
+          # macOS 기본 Python(Xcode Command Line Tools, 3.9)이 지원 하한이다
+          - os: macos-latest
+            python: system
+          - os: ubuntu-latest
+            python: "3.x"
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - if: matrix.python != 'system'
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m unittest discover -s tests -v
+      - name: 단위 테스트
+        env:
+          PY: ${{ matrix.python == 'system' && '/usr/bin/python3' || 'python' }}
+        run: |
+          "$PY" --version
+          "$PY" -m unittest discover -s tests -v

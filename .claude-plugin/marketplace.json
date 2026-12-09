@@ -1,0 +1,15 @@
+{
+  "name": "findex-tools",
+  "description": "findex에서 만든 개발 도우미 모음",
+  "owner": {
+    "name": "findex"
+  },
+  "plugins": [
+    {
+      "name": "codex-review-setup",
+      "source": "./",
+      "description": "GitHub 저장소에 Codex 코드 리뷰를 붙이는 세팅 도우미",
+      "version": "0.1.0"
+    }
+  ]
+}

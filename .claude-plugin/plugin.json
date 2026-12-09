@@ -1,0 +1,8 @@
+{
+  "name": "codex-review-setup",
+  "description": "GitHub 저장소에 Codex 코드 리뷰(@codex review)를 붙이는 세팅 도우미. 리뷰 기준·PR 본문 틀·PR 검사를 PR 하나로 추가하고 봇 응답으로 연결을 확인한다.",
+  "version": "0.1.0",
+  "author": { "name": "findex" },
+  "license": "MIT",
+  "keywords": ["codex", "code-review", "github", "setup"]
+}
